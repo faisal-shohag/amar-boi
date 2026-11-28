@@ -1,0 +1,27 @@
+# Render Blueprint: Dashboard → New → Blueprint → pick this repo.
+# Secrets (sync: false) are asked for in the dashboard; they are never stored in git.
+services:
+  - type: web
+    name: amar-boi
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: node build
+    healthCheckPath: /login
+    envVars:
+      - key: ORIGIN
+        value: https://amar-boi.onrender.com
+      - key: TURSO_DB_URL
+        sync: false
+      - key: TURSO_TOKEN
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # use the same value as your local .env so the saved Drive login keeps working
+      - key: TOKEN_SECRET
+        sync: false
+      - key: APP_PASSWORD
+        sync: false
