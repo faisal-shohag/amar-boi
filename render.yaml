@@ -11,7 +11,7 @@ services:
     healthCheckPath: /login
     envVars:
       - key: ORIGIN
-        value: https://amar-boi.onrender.com
+        value: https://amar-boi-eoha.onrender.com
       - key: TURSO_DB_URL
         sync: false
       - key: TURSO_TOKEN
