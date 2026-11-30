@@ -5,7 +5,10 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { api } from '#lib/api.js';
+	import { drive } from '#lib/drive.svelte.js';
+	import { uploadToDrive } from '#lib/drive-upload.js';
 	import { STATUS_LABEL } from '#lib/format.js';
+	import { toast } from 'svelte-sonner';
 	import type { Collection, Doc, Status } from '#lib/types.js';
 
 	let {
@@ -28,6 +31,15 @@
 	let tags = $state('');
 	let status = $state<Status>('to-read');
 	let busy = $state(false);
+	let file = $state<File | null>(null);
+	let dragging = $state(false);
+	let progress = $state<number | null>(null);
+
+	function pick(f: File | undefined) {
+		if (!f) return;
+		if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) return toast.error('Only PDF files');
+		file = f;
+	}
 
 	$effect(() => {
 		if (!open) return;
@@ -36,6 +48,8 @@
 		collection = doc?.collection_id ?? defaultCollection ?? '';
 		tags = doc?.tags.join(', ') ?? '';
 		status = doc?.status ?? 'to-read';
+		file = null;
+		progress = null;
 	});
 
 	async function submit(e: SubmitEvent) {
@@ -49,11 +63,29 @@
 		try {
 			const saved = doc
 				? await api<Doc>('PATCH', `/api/documents/${doc.id}`, { ...payload, status, title: title.trim() || doc.title })
-				: await api<Doc>('POST', '/api/documents', { ...payload, url });
+				: file
+					? await uploadFile(file, payload)
+					: await api<Doc>('POST', '/api/documents', { ...payload, url });
 			onsaved(saved);
 			open = false;
+		} catch (err) {
+			if (file) toast.error((err as Error).message);
+			else throw err;
 		} finally {
 			busy = false;
+			progress = null;
+		}
+	}
+
+	async function uploadFile(f: File, payload: object) {
+		const title = (payload as { title?: string }).title ?? f.name.replace(/\.pdf$/i, '');
+		const placeholder = await api<Doc>('POST', '/api/documents', { ...payload, title, upload: true });
+		try {
+			progress = 0;
+			return await uploadToDrive(placeholder.id, f, { mode: 'new' }, (p) => (progress = p));
+		} catch (err) {
+			await api('DELETE', `/api/documents/${placeholder.id}`).catch(() => {});
+			throw err;
 		}
 	}
 </script>
@@ -70,8 +102,31 @@
 			{#if !doc}
 				<div class="grid gap-2">
 					<Label for="url">PDF URL</Label>
-					<Input id="url" type="url" required placeholder="https://example.com/book.pdf" bind:value={url} autofocus />
+					<Input id="url" type="url" required={!file} disabled={!!file} placeholder="https://example.com/book.pdf" bind:value={url} autofocus />
 				</div>
+				{#if drive.connected}
+					<label
+						class="border-input text-muted-foreground hover:bg-accent/50 flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed p-4 text-center text-sm transition-colors {dragging ? 'border-primary bg-accent/50' : ''}"
+						ondragover={(e) => { e.preventDefault(); dragging = true; }}
+						ondragleave={() => (dragging = false)}
+						ondrop={(e) => { e.preventDefault(); dragging = false; pick(e.dataTransfer?.files[0]); }}
+					>
+						<input type="file" accept="application/pdf,.pdf" class="sr-only" onchange={(e) => pick(e.currentTarget.files?.[0])} />
+						{#if file}
+							<span class="text-foreground font-medium">{file.name}</span>
+							{#if progress !== null}
+								<span>Uploading to Google Drive… {Math.round(progress * 100)}%</span>
+							{:else}
+								<button type="button" class="underline" onclick={(e) => { e.preventDefault(); file = null; }}>Remove</button>
+							{/if}
+						{:else}
+							<span>…or drop a PDF here, or click to choose</span>
+							<span class="text-xs">Uploaded to your Google Drive</span>
+						{/if}
+					</label>
+				{:else}
+					<p class="text-muted-foreground text-xs">Connect Google Drive in Settings to upload PDFs from your device.</p>
+				{/if}
 			{/if}
 			<div class="grid gap-2">
 				<Label for="title">Title <span class="text-muted-foreground font-normal">{doc ? '' : '(optional — read from PDF)'}</span></Label>
