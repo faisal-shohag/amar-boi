@@ -6,14 +6,18 @@ import { driveFileId, normalizePdfUrl, titleFromUrl } from '#lib/url.js';
 
 export async function POST({ request }) {
 	const b = await body(request);
-	let url: string;
-	try {
-		url = normalizePdfUrl(str(b, 'url', 2000, true)!);
-	} catch {
-		error(400, 'Invalid URL');
+	// upload: placeholder entry with empty url; the client uploads to Drive and /drive/commit fills the url
+	const upload = b.upload === true;
+	let url = '';
+	if (!upload) {
+		try {
+			url = normalizePdfUrl(str(b, 'url', 2000, true)!);
+		} catch {
+			error(400, 'Invalid URL');
+		}
+		await assertPublicUrl(url);
 	}
-	await assertPublicUrl(url);
-	const title = str(b, 'title', 300)?.trim() || titleFromUrl(url);
+	const title = str(b, 'title', 300)?.trim() || (upload ? 'Untitled' : titleFromUrl(url));
 	const collection = str(b, 'collection_id', 64) || null;
 	if (collection && !ID.test(collection)) error(400, 'Bad collection_id');
 	const tags = Array.isArray(b.tags) ? b.tags.filter((t) => typeof t === 'string').slice(0, 20) : [];
